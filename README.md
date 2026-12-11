@@ -86,6 +86,28 @@ npm install
 EXPO_PUBLIC_API_URL=http://<your-machine>:8080 npm start
 ```
 
+## Screens
+
+The screens below are the app's own components with real state: the client
+built for the web (`expo export --platform web`, react-native-web), driving a
+running API and a seeded PostgreSQL database. Nothing is mocked.
+`client/scripts/capture-screens.mjs` reproduces them.
+
+They are web rendering, not device captures. Navigation transitions are
+browser transitions, there is no system status bar, and type falls back to web
+fonts instead of the platform's system font. Push notifications are not
+supported on the web target at all, so no screen here shows one; that path is
+covered by the worker and outbox tests.
+
+| | |
+| --- | --- |
+| ![Sign in](docs/images/01-sign-in.png) | ![Resources](docs/images/03-resources.png) |
+| Sign in against the API. | Resources, with each resource's hold and cancellation policy. |
+| ![Slot picker](docs/images/04-resource.png) | ![Slot taken](docs/images/05-slot-taken.png) |
+| Slot picker for one resource. | A second hold on an occupied slot is refused by the database; the screen offers the waitlist. |
+| ![Pending hold](docs/images/06-booking.png) | ![My bookings](docs/images/07-bookings.png) |
+| A pending hold with the server's expiry counting down. | The user's bookings. |
+
 ## Documentation
 
 - [Architecture](docs/architecture.md): layering, request path, concurrency, failure behaviour.
@@ -102,6 +124,7 @@ The backend is complete: schema and migrations, domain rules, PostgreSQL
 repositories, HTTP API, background worker, unit and integration tests, container
 image and CI.
 
-The client is implemented and typechecks, with tests over its API client and
-time formatting. It has not yet been run on a device or simulator from this
-repository, so there are no screenshots in this README.
+The client is implemented, typechecks, and has tests over its API client and
+time formatting. It runs on the web target and on device targets; the screens
+above come from the web build. It has not been run on a phone or simulator from
+this repository, so the mobile rendering is unverified here.
