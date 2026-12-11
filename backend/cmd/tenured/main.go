@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -28,6 +30,9 @@ func main() {
 }
 
 func run() error {
+	verifyAudit := flag.Bool("verify-audit", false, "walk the audit hash chain, print the result and exit")
+	flag.Parse()
+
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -51,6 +56,18 @@ func run() error {
 		return err
 	}
 	logger.Info("migrations applied")
+
+	if *verifyAudit {
+		status, err := db.VerifyAuditChain(startupCtx)
+		if err != nil {
+			return err
+		}
+		if !status.Intact() {
+			return fmt.Errorf("audit chain broken at event %d: %s", status.BrokenAt, status.Reason)
+		}
+		logger.Info("audit chain intact", "events", status.Events)
+		return nil
+	}
 
 	clk := clock.System{}
 	tokens := token.NewIssuer(cfg.TokenSecret, cfg.AccessTokenTTL, nil)

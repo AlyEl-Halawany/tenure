@@ -48,3 +48,25 @@ an audit row for a booking change that rolls back.
   external dependency to the write path of every booking.
 - **Database-level `pgaudit`.** Audits statements, not domain events, and does
   not help the API answer questions about a single booking.
+
+## Verifying the chain
+
+`tenured -verify-audit` walks `audit_events` in sequence order, recomputes each
+hash from the stored fields and compares it with the stored hash, then checks
+that the last hash matches `audit_head`. It exits non-zero on the first broken
+link and says which event and why. The same walk is available as
+`Store.VerifyAuditChain` for tests and for a scheduled job.
+
+Two details make the walk reproducible:
+
+- The hash covers the timestamp truncated to microseconds, because that is the
+  precision PostgreSQL keeps. Hashing nanoseconds made every event fail
+  verification the moment it was read back.
+- The hash covers the detail document after `json.Marshal` of a decoded map,
+  because `jsonb` normalises what was stored. The append path hashes the same
+  canonical bytes.
+
+The walk catches an edited row (its own hash fails), a deleted row (the
+sequence jumps), and a truncated tail (the head row still names the event that
+went missing). Tests cover all three by disabling the append-only trigger the
+way someone with write access to the database would.

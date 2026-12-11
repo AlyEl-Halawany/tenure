@@ -34,6 +34,7 @@ func (s *Store) AppendAudit(ctx context.Context, e *domain.AuditEvent) error {
 	if err != nil {
 		return fmt.Errorf("marshal audit detail: %w", err)
 	}
+	e.OccurredAt = e.OccurredAt.UTC().Truncate(time.Microsecond)
 	e.PrevHash = prevHash
 	e.Hash = ChainHash(prevHash, ChainFields{
 		OccurredAt:  e.OccurredAt,
@@ -83,7 +84,10 @@ func ChainHash(prev []byte, f ChainFields) []byte {
 		h.Write(b)
 	}
 	writeField(prev)
-	writeField([]byte(f.OccurredAt.UTC().Format(time.RFC3339Nano)))
+	// PostgreSQL keeps microseconds, so the hash covers the timestamp at that
+	// precision. Hashing nanoseconds would make every event fail verification
+	// as soon as it was read back from the database.
+	writeField([]byte(f.OccurredAt.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)))
 	writeField([]byte(f.ActorKind))
 	if f.ActorID != nil {
 		writeField([]byte(f.ActorID.String()))
