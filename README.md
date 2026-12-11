@@ -167,6 +167,7 @@ covered by the worker and outbox tests.
 - [ADR 0002](docs/adr/0002-holds-expire-in-a-worker.md): the expiry and promotion worker.
 - [ADR 0003](docs/adr/0003-hash-chained-audit-log.md): the audit chain.
 - [ADR 0004](docs/adr/0004-go-for-the-backend.md): Go for the backend.
+- [ADR 0005](docs/adr/0005-react-native-with-expo.md): React Native with Expo for the client.
 - [OpenAPI specification](api/openapi.yaml).
 
 ## Status
