@@ -18,6 +18,8 @@ type Deps struct {
 	Clock     app.Clock
 	Logger    *slog.Logger
 	Readiness func(context.Context) error
+	// AllowedOrigins enables CORS for browser clients. Empty disables it.
+	AllowedOrigins []string
 }
 
 type Server struct {
@@ -82,7 +84,7 @@ func NewServer(d Deps) *Server {
 	protected("DELETE /v1/devices", s.handleDeleteDevice)
 	protected("GET /v1/notifications", s.handleListNotifications)
 
-	s.handler = withRequestContext(logger, withRecovery(mux))
+	s.handler = withRequestContext(logger, withRecovery(withCORS(d.AllowedOrigins, mux)))
 	return s
 }
 

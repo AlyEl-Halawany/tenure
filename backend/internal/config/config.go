@@ -29,6 +29,10 @@ type Config struct {
 	WorkerBaseBackoff time.Duration
 
 	PushProvider string
+
+	// AllowedOrigins lists the browser origins permitted by CORS. Empty means
+	// no cross-origin access, which is right for a native-only deployment.
+	AllowedOrigins []string
 }
 
 func Load() (Config, error) {
@@ -44,6 +48,7 @@ func Load() (Config, error) {
 		WorkerMaxAttempts: getInt("TENURE_WORKER_MAX_ATTEMPTS", 3),
 		WorkerBaseBackoff: getDuration("TENURE_WORKER_BASE_BACKOFF", 250*time.Millisecond),
 		PushProvider:      get("TENURE_PUSH_PROVIDER", "log"),
+		AllowedOrigins:    splitList(os.Getenv("TENURE_ALLOWED_ORIGINS")),
 	}
 
 	secret := os.Getenv("TENURE_TOKEN_SECRET")
@@ -91,6 +96,20 @@ func (c Config) Logger() *slog.Logger {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 	return slog.New(handler)
+}
+
+func splitList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func get(key, fallback string) string {

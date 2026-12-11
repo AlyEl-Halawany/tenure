@@ -66,11 +66,12 @@ func run() error {
 	})
 
 	server := tenurehttp.NewServer(tenurehttp.Deps{
-		Services: services,
-		Store:    db.Store(),
-		Tx:       db,
-		Clock:    clk,
-		Logger:   logger,
+		Services:       services,
+		Store:          db.Store(),
+		Tx:             db,
+		Clock:          clk,
+		Logger:         logger,
+		AllowedOrigins: cfg.AllowedOrigins,
 		Readiness: func(ctx context.Context) error {
 			return db.Pool().Ping(ctx)
 		},
