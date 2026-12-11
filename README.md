@@ -63,6 +63,9 @@ make run-worker  # in a second shell
 ```
 
 Configuration is environment-only; `.env.example` lists every variable.
+`TENURE_ALLOWED_ORIGINS` is a comma-separated list of browser origins allowed
+to call the API; it is empty by default, which is right for a native-only
+deployment.
 
 ## Tests
 
@@ -73,6 +76,54 @@ make race             # everything, with the race detector
 
 Integration tests create and drop their own database. Point
 `TENURE_TEST_DATABASE_URL` at a server where the role may `CREATE DATABASE`.
+
+## The invariant, by hand
+
+The no-overlap rule lives in the schema, not in Go. Paste this into `psql`
+against a migrated database and the second insert is refused by PostgreSQL:
+
+```sql
+BEGIN;
+INSERT INTO users (email, display_name, password_hash)
+VALUES ('constraint-demo@example.test', 'Constraint Demo', 'not-a-real-hash')
+RETURNING id AS user_id \gset
+INSERT INTO resources (name, kind, location, capacity)
+VALUES ('Demo Room', 'room', 'Floor 1', 2)
+RETURNING id AS resource_id \gset
+INSERT INTO bookings (resource_id, user_id, during, status, hold_expires_at)
+VALUES (:'resource_id', :'user_id',
+        tstzrange('2027-01-01 09:00+00', '2027-01-01 10:00+00', '[)'),
+        'pending', now() + interval '15 minutes');
+INSERT INTO bookings (resource_id, user_id, during, status, hold_expires_at)
+VALUES (:'resource_id', :'user_id',
+        tstzrange('2027-01-01 09:30+00', '2027-01-01 10:30+00', '[)'),
+        'pending', now() + interval '15 minutes');
+ROLLBACK;
+```
+
+```
+ERROR:  conflicting key value violates exclusion constraint "bookings_no_overlapping_holds"
+DETAIL:  Key (resource_id, during)=(4bf03ec4-..., ["2027-01-01 11:30:00+02","2027-01-01 12:30:00+02"))
+         conflicts with existing key (resource_id, during)=(4bf03ec4-..., ["2027-01-01 11:00:00+02","2027-01-01 12:00:00+02")).
+```
+
+The `DETAIL` line is the whole argument: two live bookings for one resource,
+overlapping in time, and the second one never becomes a row. The predicate on
+the constraint means a cancelled booking drops out of it, so history never
+blocks a new booking. See [ADR 0001](docs/adr/0001-overlap-prevention-in-postgres.md).
+
+## Verifying the audit log
+
+Every state change appends a hash-chained event. The chain can be checked
+without trusting the application:
+
+```
+tenured -verify-audit
+```
+
+It walks the table in sequence order, recomputes each hash, compares the last
+one with the head row, and exits non-zero naming the first broken event.
+See [ADR 0003](docs/adr/0003-hash-chained-audit-log.md).
 
 ## Client
 
