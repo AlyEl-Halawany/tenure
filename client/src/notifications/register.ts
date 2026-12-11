@@ -10,7 +10,7 @@ import { api } from '../api';
  * state: the in-app inbox still carries every notification.
  */
 export async function registerForPush(): Promise<string | null> {
-  if (!Device.isDevice) return null;
+  if (Platform.OS === 'web' || !Device.isDevice) return null;
 
   const existing = await Notifications.getPermissionsAsync();
   let granted = existing.granted;
