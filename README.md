@@ -74,6 +74,18 @@ make race             # everything, with the race detector
 Integration tests create and drop their own database. Point
 `TENURE_TEST_DATABASE_URL` at a server where the role may `CREATE DATABASE`.
 
+## Client
+
+A React Native app (Expo, TypeScript, React Navigation, Redux Toolkit) with a
+typed API client generated from the OpenAPI document. See
+[client/README.md](client/README.md).
+
+```
+cd client
+npm install
+EXPO_PUBLIC_API_URL=http://<your-machine>:8080 npm start
+```
+
 ## Documentation
 
 - [Architecture](docs/architecture.md): layering, request path, concurrency, failure behaviour.
@@ -88,4 +100,8 @@ Integration tests create and drop their own database. Point
 
 The backend is complete: schema and migrations, domain rules, PostgreSQL
 repositories, HTTP API, background worker, unit and integration tests, container
-image and CI. The mobile client is in progress.
+image and CI.
+
+The client is implemented and typechecks, with tests over its API client and
+time formatting. It has not yet been run on a device or simulator from this
+repository, so there are no screenshots in this README.
