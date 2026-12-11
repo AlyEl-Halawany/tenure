@@ -12,7 +12,7 @@ function clientWith(handler: (call: Call) => Response, overrides: Partial<{
     calls.push(call);
     return handler(call);
   });
-  global.fetch = fetchMock as unknown as typeof fetch;
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
 
   let token: string | null = 'access-1';
   const unauthorised = jest.fn();
