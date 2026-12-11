@@ -1,0 +1,51 @@
+# Local development stack: PostgreSQL, the API and the worker.
+#
+#   docker compose up --build
+#
+# The API applies migrations at start-up, so no separate migration step is
+# needed. The worker starts after the API is healthy, which means the schema
+# already exists when it begins claiming work.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tenure
+      POSTGRES_PASSWORD: tenure
+      POSTGRES_DB: tenure
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenure -d tenure"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      TENURE_HTTP_ADDR: ":8080"
+      TENURE_DATABASE_URL: "postgres://tenure:tenure@postgres:5432/tenure?sslmode=disable"
+      TENURE_TOKEN_SECRET: "local-development-secret-change-me"
+      TENURE_LOG_FORMAT: "text"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  worker:
+    build: ./backend
+    entrypoint: ["/worker"]
+    environment:
+      TENURE_DATABASE_URL: "postgres://tenure:tenure@postgres:5432/tenure?sslmode=disable"
+      TENURE_TOKEN_SECRET: "local-development-secret-change-me"
+      TENURE_LOG_FORMAT: "text"
+      TENURE_WORKER_INTERVAL: "2s"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
