@@ -14,6 +14,12 @@ import (
 const bookingColumns = `id, resource_id, user_id, lower(during), upper(during), status,
 	hold_expires_at, created_at, confirmed_at, cancelled_at, cancellation_reason`
 
+// bookingColumnsQualified is the same list with the bookings alias applied. A
+// RETURNING clause in an UPDATE ... FROM needs it: the joined table also has an
+// id column, and an unqualified reference is ambiguous.
+const bookingColumnsQualified = `b.id, b.resource_id, b.user_id, lower(b.during), upper(b.during), b.status,
+	b.hold_expires_at, b.created_at, b.confirmed_at, b.cancelled_at, b.cancellation_reason`
+
 func (s *Store) CreateBooking(ctx context.Context, b *domain.Booking) error {
 	return insertBooking(ctx, s.q, b)
 }
@@ -170,7 +176,7 @@ func (s *Store) ExpireDueHolds(ctx context.Context, now time.Time, limit int) ([
 		   SET status = 'expired', hold_expires_at = NULL
 		  FROM due
 		 WHERE b.id = due.id
-		RETURNING `+bookingColumns+``, now, limit)
+		RETURNING `+bookingColumnsQualified+``, now, limit)
 	if err != nil {
 		return nil, fmt.Errorf("expire holds: %w", err)
 	}
