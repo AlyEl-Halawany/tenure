@@ -42,9 +42,13 @@ blocks the other, and neither needs to know the other exists. No lease table, no
 leader election, no cron.
 
 Each run is recorded in `job_runs` under `(name, run_key)`, where `run_key` is
-the job name plus a one-minute bucket. A second attempt in the same bucket is a
-no-op, and the unique key is what makes that safe: the second inserter blocks on
-the first transaction's row lock and then sees `succeeded`.
+the job name plus the current tick window: the configured interval, measured
+from the epoch. A second worker ticking inside the same window is a no-op, and
+the unique key is what makes that safe: the second inserter blocks on the first
+transaction's row lock and then sees `succeeded`. The window follows the
+interval on purpose. An earlier version bucketed by the minute, which quietly
+turned a five second interval into a one minute one and made the latency below
+untrue.
 
 The whole run is one transaction, so a failure rolls back both the work and the
 claim. The jobs are also individually idempotent: expiry is guarded by
@@ -64,6 +68,12 @@ it moved.
 - Waiting on `FOR UPDATE SKIP LOCKED` is not a substitute for the exclusion
   constraint. The lock orders the work; the constraint is what makes a
   duplicate booking impossible.
+- Delivery holds its transaction open across the call to the push provider. A
+  slow provider therefore holds one connection and its claimed rows for the
+  length of a batch. The fix is an in-flight state: claim and commit, send,
+  then mark the result. It is not done here because the development sender is
+  the log, and it is the first thing to change before pointing this at a real
+  push service with a large batch.
 
 ## Alternatives considered
 

@@ -84,6 +84,11 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Generated API types are current
+        run: |
+          npm run api:types
+          git diff --exit-code -- src/api/schema.ts
+
       - name: Typecheck
         run: npm run typecheck
 

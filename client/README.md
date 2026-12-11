@@ -31,9 +31,11 @@ src/lib/        time formatting and countdowns
 src/notifications/ push registration
 ```
 
-`src/api/schema.ts` is generated. Every request and response type in the app
-comes from it, so a change to the API contract breaks the typecheck rather than
-shipping silently.
+`src/api/schema.ts` is generated from `api/openapi.yaml`. Every request and
+response type in the app is an alias into it (`src/api/types.ts`), so a change
+to the API contract breaks the typecheck rather than shipping silently. CI
+regenerates the schema and fails on any diff, so a server change that is not
+reflected here cannot merge.
 
 ## Design
 

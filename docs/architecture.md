@@ -33,10 +33,10 @@ flowchart LR
 | Layer | Package | Knows about | Does not know about |
 | --- | --- | --- | --- |
 | Domain | `internal/domain` | its own rules, `time`, `uuid` | SQL, HTTP, JSON |
-| Application | `internal/app` | domain, repository interfaces | pgx, `net/http` |
+| Application | `internal/app` | domain, repository interfaces, token issuance | pgx, `net/http` |
 | Infrastructure | `internal/infra` | pgx, migrations, push APIs | HTTP handlers |
 | Transport | `internal/transport/http` | `net/http`, the application services | SQL |
-| Worker | `internal/worker` | the application's `Transactor` and `Store` | HTTP |
+| Worker | `internal/worker` | the application's `Transactor` and `Store`, domain events, the push sender | HTTP |
 
 The dependency arrows point inwards. The application layer declares the
 interfaces it needs (`app.Store`, `app.Transactor`); PostgreSQL implements them.
@@ -69,6 +69,14 @@ sequenceDiagram
 
 Every write is one transaction containing the change, its audit event and any
 notification row. There is no path that writes a booking without its audit row.
+
+## Availability
+
+The API does not pre-compute free slots. The client offers candidate start
+times, and `POST /v1/bookings` is the authority on whether one is free: the
+exclusion constraint decides, and a refusal comes back as `409 slot_taken` with
+the waitlist as the next step. An availability endpoint would be a convenience
+over the same index, not a second source of truth.
 
 ## Time
 

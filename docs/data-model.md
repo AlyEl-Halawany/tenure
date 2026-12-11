@@ -9,7 +9,6 @@ erDiagram
     resources ||--o{ bookings : "is booked by"
     resources ||--o{ waitlist_entries : "is queued for"
     bookings ||--o| waitlist_entries : "fulfils"
-    bookings ||--o{ audit_events : "is audited by"
 
     users {
         uuid id PK
@@ -112,11 +111,19 @@ stores `prev_hash` and `hash`, forming a chain from the first event to the last.
 The head is kept in `audit_head` and advanced in the same transaction. See
 [ADR 0003](adr/0003-hash-chained-audit-log.md).
 
+`subject_type` and `subject_id` are a polymorphic reference, not a foreign key:
+an event names the kind of thing it is about (`booking`, `waitlist_entry`) and
+its id. There is no FK by design, so the log is not tied to the lifetime of the
+rows it describes.
+
+Resource names are unique on `lower(name)`, so "Studio B" and "studio b" cannot
+both exist.
+
 ## Indexes
 
 | Index | Serves |
 | --- | --- |
-| `bookings_no_overlapping_holds` | the invariant, and every "is this slot free" question |
+| `bookings_no_overlapping_holds` | the invariant: every overlapping write is refused by it |
 | `bookings_pending_hold_idx` | the expiry sweep (`status = 'pending'` partial index) |
 | `bookings_user_idx` | a user's upcoming bookings |
 | `waitlist_queue_idx` | the promotion scan in queue order |
