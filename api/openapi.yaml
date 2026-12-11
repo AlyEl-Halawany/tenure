@@ -1,0 +1,673 @@
+openapi: 3.1.0
+info:
+  title: Tenure API
+  version: 1.0.0
+  description: |
+    Resource booking with expiring holds, a self-promoting waitlist and
+    cancellation windows.
+
+    The overlap invariant is enforced by PostgreSQL: an insert that would create
+    a second live booking for the same resource and time fails, and the API
+    reports it as `409 slot_taken`. Clients should treat that response as a
+    normal outcome, not an error to retry.
+
+    Access tokens are bearer tokens valid for 15 minutes by default. Refresh
+    tokens rotate: each refresh revokes the presented token and issues a new
+    pair.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: auth
+  - name: resources
+  - name: bookings
+  - name: waitlist
+  - name: devices
+
+paths:
+  /v1/auth/register:
+    post:
+      tags: [auth]
+      summary: Create an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name, password]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string, maxLength: 120 }
+                password: { type: string, minLength: 10 }
+      responses:
+        "201":
+          description: Account created and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401":
+          description: Email or password is incorrect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate a refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: New token pair; the presented refresh token is now revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401":
+          description: The refresh token is unknown, revoked or expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke a refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "204":
+          description: Revoked, or already revoked
+
+  /v1/me:
+    get:
+      tags: [auth]
+      summary: The signed-in account
+      responses:
+        "200":
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/resources:
+    get:
+      tags: [resources]
+      summary: List bookable resources
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/ResourceKind" }
+        - name: include_inactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Resources ordered by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resources]
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/Resource" }
+    post:
+      tags: [resources]
+      summary: Define a resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name: { type: string, maxLength: 120 }
+                kind: { $ref: "#/components/schemas/ResourceKind" }
+                location: { type: string }
+                capacity: { type: integer, minimum: 1, default: 1 }
+                hold_ttl_seconds: { type: integer, minimum: 1, default: 900 }
+                cancellation_window_seconds: { type: integer, minimum: 0, default: 7200 }
+                max_booking_seconds: { type: integer, minimum: 1, default: 28800 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resource" }
+        "409":
+          description: A resource with that name already exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /v1/resources/{id}:
+    get:
+      tags: [resources]
+      summary: One resource
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The resource
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resource" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bookings:
+    get:
+      tags: [bookings]
+      summary: The caller's bookings
+      parameters:
+        - name: from
+          in: query
+          description: Only bookings ending after this instant. Defaults to 24 hours ago.
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Bookings ordered by start
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookings]
+                properties:
+                  bookings:
+                    type: array
+                    items: { $ref: "#/components/schemas/Booking" }
+    post:
+      tags: [bookings]
+      summary: Hold a slot
+      description: |
+        Creates a pending booking. The slot is held for the resource's hold TTL
+        and is released automatically if it is not confirmed in time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource_id, starts_at, ends_at]
+              properties:
+                resource_id: { type: string, format: uuid }
+                starts_at: { type: string, format: date-time }
+                ends_at: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Held
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "409":
+          description: Another booking holds the slot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /v1/bookings/{id}:
+    get:
+      tags: [bookings]
+      summary: One booking
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: The booking
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bookings/{id}/confirm:
+    post:
+      tags: [bookings]
+      summary: Confirm a held slot
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Confirmed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "409":
+          description: The hold expired, or the booking is not pending
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/bookings/{id}/cancel:
+    post:
+      tags: [bookings]
+      summary: Cancel a booking or release a hold
+      description: |
+        A pending hold can always be released. A confirmed booking can only be
+        cancelled before the resource's cancellation window closes, which is
+        reported in `cancellable_until`.
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "409":
+          description: The cancellation window has closed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/bookings/{id}/audit:
+    get:
+      tags: [bookings]
+      summary: The booking's audit trail
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Events in chain order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEvent" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/waitlist:
+    get:
+      tags: [waitlist]
+      summary: The caller's waitlist entries
+      responses:
+        "200":
+          description: Entries, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/WaitlistEntry" }
+    post:
+      tags: [waitlist]
+      summary: Queue for a slot that is taken
+      description: |
+        Rejected with `409 slot_available` when nothing overlaps the window:
+        the caller should book it instead of queueing. When the slot frees up,
+        the earliest waiting entry is promoted to a pending hold and the user is
+        notified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource_id, starts_at, ends_at]
+              properties:
+                resource_id: { type: string, format: uuid }
+                starts_at: { type: string, format: date-time }
+                ends_at: { type: string, format: date-time }
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: Stop waiting after this instant.
+      responses:
+        "201":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistEntry" }
+        "409":
+          description: Slot is free, or the caller is already queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/waitlist/{id}:
+    delete:
+      tags: [waitlist]
+      summary: Withdraw a queued request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistEntry" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/devices:
+    post:
+      tags: [devices]
+      summary: Register a push token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, platform]
+              properties:
+                token: { type: string }
+                platform: { type: string, enum: [ios, android] }
+      responses:
+        "204":
+          description: Registered
+    delete:
+      tags: [devices]
+      summary: Forget a push token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "204":
+          description: Removed
+
+  /v1/notifications:
+    get:
+      tags: [devices]
+      summary: The in-app inbox
+      responses:
+        "200":
+          description: Recent notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notifications]
+                properties:
+                  notifications:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+
+  /healthz:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200":
+          description: The process is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+
+  /readyz:
+    get:
+      summary: Readiness
+      security: []
+      responses:
+        "200":
+          description: The database is reachable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ready }
+        "503":
+          description: The database is not reachable
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    BookingId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid access token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: No such item, or it is not visible to the caller
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: The request is well formed but not acceptable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code.
+              examples:
+                - slot_taken
+                - slot_available
+                - hold_expired
+                - cancellation_closed
+                - invalid_request
+                - invalid_credentials
+                - not_found
+            message: { type: string }
+            field:
+              type: string
+              description: The offending request field, when the code is invalid_request.
+
+    ResourceKind:
+      type: string
+      enum: [room, equipment, technician]
+
+    User:
+      type: object
+      required: [id, email, display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        created_at: { type: string, format: date-time }
+
+    Session:
+      type: object
+      required: [user, access_token, access_expires_at, refresh_token, refresh_expires_at]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        access_token: { type: string }
+        access_expires_at: { type: string, format: date-time }
+        refresh_token: { type: string }
+        refresh_expires_at: { type: string, format: date-time }
+
+    Resource:
+      type: object
+      required: [id, name, kind, capacity, hold_ttl_seconds, cancellation_window_seconds, max_booking_seconds, active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/ResourceKind" }
+        location: { type: string }
+        capacity: { type: integer }
+        hold_ttl_seconds: { type: integer }
+        cancellation_window_seconds: { type: integer }
+        max_booking_seconds: { type: integer }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    BookingStatus:
+      type: string
+      enum: [pending, confirmed, cancelled, expired]
+
+    Booking:
+      type: object
+      required: [id, resource_id, starts_at, ends_at, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        resource_id: { type: string, format: uuid }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        hold_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Present only while the booking is pending.
+        created_at: { type: string, format: date-time }
+        confirmed_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        cancellation_reason: { type: string }
+        cancellable_until:
+          type: [string, "null"]
+          format: date-time
+          description: Last instant a confirmed booking may be cancelled.
+
+    WaitlistEntry:
+      type: object
+      required: [id, resource_id, starts_at, ends_at, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        resource_id: { type: string, format: uuid }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [waiting, promoted, expired, cancelled]
+        created_at: { type: string, format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+        promoted_booking_id:
+          type: [string, "null"]
+          format: uuid
+          description: The hold this entry won, once promoted.
+
+    AuditEvent:
+      type: object
+      required: [seq, occurred_at, actor_kind, action, hash]
+      properties:
+        seq: { type: integer, format: int64 }
+        occurred_at: { type: string, format: date-time }
+        actor_kind:
+          type: string
+          enum: [user, worker, system]
+        action:
+          type: string
+          examples: [booking.held, booking.confirmed, booking.cancelled, booking.expired, waitlist.promoted]
+        detail: { type: object, additionalProperties: true }
+        hash:
+          type: string
+          description: Hex-encoded hash of this event, covering the previous event's hash.
+
+    Notification:
+      type: object
+      required: [id, kind, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          examples: [waitlist_promoted]
+        payload: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        read:
+          type: boolean
+          description: True once the notification has been delivered to a device.

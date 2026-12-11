@@ -43,7 +43,16 @@ backend/
 
 ## Running it
 
-PostgreSQL 16 with the `btree_gist` extension is required.
+With Docker:
+
+```
+docker compose up --build
+```
+
+That brings up PostgreSQL, the API on :8080 and the worker. The API applies
+migrations at start-up, so there is no separate migration step.
+
+Without Docker, with PostgreSQL 16 and the `btree_gist` extension available:
 
 ```
 createdb tenure
@@ -52,6 +61,8 @@ export TENURE_TOKEN_SECRET='at-least-32-characters-long-secret'
 make run-api     # applies migrations, then serves on :8080
 make run-worker  # in a second shell
 ```
+
+Configuration is environment-only; `.env.example` lists every variable.
 
 ## Tests
 
@@ -63,8 +74,18 @@ make race             # everything, with the race detector
 Integration tests create and drop their own database. Point
 `TENURE_TEST_DATABASE_URL` at a server where the role may `CREATE DATABASE`.
 
+## Documentation
+
+- [Architecture](docs/architecture.md): layering, request path, concurrency, failure behaviour.
+- [Data model](docs/data-model.md): tables, states, indexes, the constraint.
+- [ADR 0001](docs/adr/0001-overlap-prevention-in-postgres.md): the exclusion constraint.
+- [ADR 0002](docs/adr/0002-holds-expire-in-a-worker.md): the expiry and promotion worker.
+- [ADR 0003](docs/adr/0003-hash-chained-audit-log.md): the audit chain.
+- [ADR 0004](docs/adr/0004-go-for-the-backend.md): Go for the backend.
+- [OpenAPI specification](api/openapi.yaml).
+
 ## Status
 
-The backend is implemented: schema, domain rules, PostgreSQL repositories, HTTP
-API, and the background worker. Documentation, the API specification and the
-mobile client are in progress.
+The backend is complete: schema and migrations, domain rules, PostgreSQL
+repositories, HTTP API, background worker, unit and integration tests, container
+image and CI. The mobile client is in progress.
