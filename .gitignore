@@ -1,0 +1,19 @@
+# Go
+backend/bin/
+*.test
+*.out
+
+# Node / React Native
+node_modules/
+.expo/
+.expo-shared/
+client/dist/
+client/.tsbuildinfo
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
