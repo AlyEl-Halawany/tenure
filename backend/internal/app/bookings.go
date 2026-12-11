@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -170,5 +169,3 @@ func (s *BookingService) Audit(ctx context.Context, userID, bookingID uuid.UUID)
 	}
 	return s.store.ListAuditForSubject(ctx, "booking", bookingID)
 }
-
-var _ = errors.Is

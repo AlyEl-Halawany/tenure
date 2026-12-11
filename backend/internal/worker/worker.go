@@ -121,7 +121,7 @@ func (w *Worker) runJob(ctx context.Context, name string, job func(context.Conte
 // alone even if this run read it a moment earlier.
 func (w *Worker) ExpireHolds(ctx context.Context) (int, error) {
 	now := w.clock.Now().UTC()
-	runKey := fmt.Sprintf("expire_holds:%d", now.Unix()/60)
+	runKey := w.runKey("expire_holds", now)
 
 	var expired []domain.Booking
 	err := w.tx.InTx(ctx, func(ctx context.Context, st app.Store) error {
@@ -165,7 +165,7 @@ func (w *Worker) ExpireHolds(ctx context.Context) (int, error) {
 // abort the batch: the next entry in the queue is tried immediately.
 func (w *Worker) PromoteWaitlist(ctx context.Context) (int, error) {
 	now := w.clock.Now().UTC()
-	runKey := fmt.Sprintf("promote_waitlist:%d", now.Unix()/60)
+	runKey := w.runKey("promote_waitlist", now)
 
 	promoted := 0
 	err := w.tx.InTx(ctx, func(ctx context.Context, st app.Store) error {
@@ -322,6 +322,17 @@ func (w *Worker) DeliverNotifications(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return delivered, nil
+}
+
+// runKey names one run of a job for the current tick window. Two workers
+// ticking inside the same window agree on the key, so only one of them runs the
+// job; the next window gets a new key and the job runs again. The window is the
+// configured interval, so the effective cadence matches what the configuration
+// says. Bucketing by the minute instead would quietly turn a five second
+// interval into a one minute one.
+func (w *Worker) runKey(name string, now time.Time) string {
+	window := int64(w.cfg.Interval)
+	return fmt.Sprintf("%s:%d", name, now.UnixNano()/window)
 }
 
 func (w *Worker) backoff(attempts int) time.Duration {
