@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -325,5 +324,7 @@ func TestHealthEndpoints(t *testing.T) {
 			t.Fatalf("%s: status %d, body %v", path, status, body)
 		}
 	}
-	fmt.Sprint(h.db) // keep the handle in scope for debugging with -v
+	if h.db == nil {
+		t.Fatal("the harness did not open a database handle")
+	}
 }
